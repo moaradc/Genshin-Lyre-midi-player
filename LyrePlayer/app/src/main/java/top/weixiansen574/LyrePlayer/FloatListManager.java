@@ -22,6 +22,7 @@ public class FloatListManager extends SQLiteOpenHelper {
 
     public static final int MI_TYPE_LYRE = 1;
     public static final int MI_TYPE_OLD_LYRE = 2;
+    public static final int MI_TYPE_FLUTE = 3;
 
     Context context;
     public FloatListManager(Context context){
@@ -57,6 +58,21 @@ public class FloatListManager extends SQLiteOpenHelper {
                     db.insert("musics",null,values);
                 }
                 break;
+            case 1 :
+                //旧版本的表没有type列，补上该列，默认按琴处理
+                Cursor tableInfo = db.rawQuery("PRAGMA table_info(musics)", null);
+                boolean hasTypeColumn = false;
+                while (tableInfo.moveToNext()) {
+                    if ("type".equals(tableInfo.getString(tableInfo.getColumnIndex("name")))) {
+                        hasTypeColumn = true;
+                        break;
+                    }
+                }
+                tableInfo.close();
+                if (!hasTypeColumn) {
+                    db.execSQL("ALTER TABLE musics ADD COLUMN type INTEGER NOT NULL DEFAULT 1");
+                }
+                break;
         }
     }
 
@@ -71,12 +87,13 @@ public class FloatListManager extends SQLiteOpenHelper {
             cv.put("name",name);
             cv.put("type",type);
             cv.put("note_list",baos.toByteArray());
-            database.insert("musics",null,cv);
+            //同名歌曲直接覆盖，避免插入失败却提示保存成功
+            long result = database.insertWithOnConflict("musics", null, cv, SQLiteDatabase.CONFLICT_REPLACE);
             oos.flush();
             oos.close();
             baos.flush();
             baos.close();
-            return true;
+            return result != -1;
         } catch (IOException e) {
             e.printStackTrace();
             return false;

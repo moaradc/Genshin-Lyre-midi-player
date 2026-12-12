@@ -38,10 +38,15 @@ public class FLoatMusicListAdapter extends RecyclerView.Adapter<FLoatMusicListAd
     public void onBindViewHolder(@NonNull MyViewHolder holder, int position) {
         final int finalPosition = position;
         FloatMusicBean musicBean = floatListManager.getFloatMusicBean(musicNames.get(position));
+        if (musicBean == null) {
+            return;
+        }
         if (musicBean.type == FloatListManager.MI_TYPE_LYRE){
             holder.imageView.setImageDrawable(context.getDrawable(R.drawable.lrye_round_icon));
         } else if (musicBean.type == FloatListManager.MI_TYPE_OLD_LYRE){
             holder.imageView.setImageDrawable(context.getDrawable(R.drawable.old_lyre_round_icon));
+        } else if (musicBean.type == FloatListManager.MI_TYPE_FLUTE){
+            holder.imageView.setImageDrawable(context.getDrawable(R.drawable.flute_round_icon));
         }
         holder.textView.setText(musicBean.name);
         holder.itemView.setOnClickListener(new View.OnClickListener() {

@@ -16,6 +16,7 @@
             android:padding="5dp">
 
             <androidx.cardview.widget.CardView
+                android:id="@+id/range_card"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
                 android:layout_marginHorizontal="1dp"
@@ -261,6 +262,15 @@
                         android:text="@string/screen_coordinates"
                         android:textColor="@color/colorBlack"
                         android:textSize="20sp" />
+
+                    <TextView
+                        android:id="@+id/flute_coordinate_hint"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/flute_coordinate_hint"
+                        android:textColor="@color/colorBlack"
+                        android:textSize="13sp"
+                        android:visibility="gone" />
                     <!-- 不同设备会出现输入框无法与按钮对其的情况，若有好的修改方案请发我邮件 -->
                     <LinearLayout
                         android:layout_width="match_parent"
@@ -441,6 +451,7 @@
                                 </LinearLayout>
 
                                 <ImageView
+                                    android:id="@+id/key_map"
                                     android:layout_width="wrap_content"
                                     android:layout_height="match_parent"
                                     android:adjustViewBounds="true"
@@ -481,7 +492,7 @@
                     <TextView
                         android:layout_width="match_parent"
                         android:layout_height="match_parent"
-                        android:text="选择琴的种类"
+                        android:text="@string/select_instrument"
                         android:textColor="@color/colorBlack"
                         android:textSize="20sp" />
                     <RadioGroup
@@ -511,6 +522,23 @@
                             android:adjustViewBounds="true"
 
                             android:src="@drawable/old_lyre"/>
+                        <RadioButton
+                            android:id="@+id/cb_flute"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/flute_instrument" />
+                        <ImageView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:adjustViewBounds="true"
+                            android:src="@drawable/flute"/>
+                        <Button
+                            android:id="@+id/flute_preview"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="@string/flute_preview"
+                            android:textAllCaps="false"
+                            android:visibility="gone" />
                     </RadioGroup>
                 </LinearLayout>
             </androidx.cardview.widget.CardView>

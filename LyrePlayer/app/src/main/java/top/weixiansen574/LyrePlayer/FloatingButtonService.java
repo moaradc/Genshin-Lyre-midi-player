@@ -32,6 +32,7 @@ import java.util.ArrayList;
 import java.util.Date;
 
 import top.weixiansen574.LyrePlayer.adapter.FLoatMusicListAdapter;
+import top.weixiansen574.LyrePlayer.midi.FloatMusicBean;
 import top.weixiansen574.LyrePlayer.midi.Note;
 import top.weixiansen574.LyrePlayer.util.NoteListStorage;
 
@@ -42,6 +43,8 @@ public class FloatingButtonService extends Service {
     boolean isPause = false;
     long currentTime_ms = 0;
     ArrayList<Note> noteList;
+    //当前演奏的乐器类型：琴、老旧的诗琴或笛子。笛子使用独立的单排7键坐标。
+    int instrumentType = FloatListManager.MI_TYPE_LYRE;
 
     SharedPreferences keyCoordinates;
     private WindowManager windowManager;
@@ -57,6 +60,8 @@ public class FloatingButtonService extends Service {
     private String name;
 
     private Button close;
+    //当前主悬浮窗的View，避免重复启动服务时叠加多个悬浮窗
+    private View floatingView;
 
     Thread playing;
     Thread timer;
@@ -66,11 +71,20 @@ public class FloatingButtonService extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
+        noteList = NoteListStorage.getNoteList(intent.getLongExtra("noteListKey", 0));
+        instrumentType = intent.getIntExtra("instrumentType", FloatListManager.MI_TYPE_LYRE);
+        if (noteList == null || noteList.isEmpty()) {
+            Toast.makeText(this, R.string.empty_note_list, Toast.LENGTH_LONG).show();
+            stopSelf();
+            return super.onStartCommand(intent, flags, startId);
+        }
+        //先创建悬浮窗并初始化其中的控件，再设置歌名
         showFloatingWindow();
         name = intent.getStringExtra("name");
-        midiName.setText(name);
-        noteList = NoteListStorage.getNoteList(intent.getLongExtra("noteListKey",0));
-        System.out.println("noteListSize："+noteList.size());
+        if (midiName != null) {
+            midiName.setText(name);
+        }
+        System.out.println("noteListSize：" + noteList.size());
         return super.onStartCommand(intent, flags, startId);
     }
 
@@ -103,8 +117,27 @@ public class FloatingButtonService extends Service {
 
     private void showFloatingWindow() {
         if (Settings.canDrawOverlays(this)) {
+            //如果已经存在主悬浮窗，先停止旧播放并移除，避免重复叠加和双线程演奏
+            if (floatingView != null) {
+                isRun = false;
+                if (playing != null) {
+                    playing.interrupt();
+                    playing = null;
+                }
+                if (timer != null) {
+                    timer.interrupt();
+                    timer = null;
+                }
+                try {
+                    windowManager.removeViewImmediate(floatingView);
+                } catch (Exception e) {
+                    e.printStackTrace();
+                }
+                floatingView = null;
+            }
             //从xml布局文件中读取布局
             final View view = View.inflate(this, R.layout.float_layout, null);
+            floatingView = view;
             windowManager.addView(view, layoutParams);
             midiName = view.findViewById(R.id.midi_name);
             currentTime = view.findViewById(R.id.current_time);
@@ -191,12 +224,14 @@ public class FloatingButtonService extends Service {
                 public void onClick(View view_) {
                     if (playing != null) {
                         playing.interrupt();
-                        timer.interrupt();
-                        progressBar.setProgress(0);
-                        currentTimeHand.sendEmptyMessage(0);
-                        isRun = false;
-                        start.setText("▶");
                     }
+                    if (timer != null) {
+                        timer.interrupt();
+                    }
+                    progressBar.setProgress(0);
+                    currentTimeHand.sendEmptyMessage(0);
+                    isRun = false;
+                    start.setText("▶");
                     Toast.makeText(FloatingButtonService.this, getString(R.string.stops_running), Toast.LENGTH_SHORT).show();
                 }
             });
@@ -206,13 +241,14 @@ public class FloatingButtonService extends Service {
                 public void onClick(View view_) {
                     if (playing != null) {
                         playing.interrupt();
-                        if (timer != null) {
-                            timer.interrupt();
-                        }
-                        isRun = false;
-                        Toast.makeText(FloatingButtonService.this, getString(R.string.Suspended_window_closed), Toast.LENGTH_SHORT).show();
                     }
+                    if (timer != null) {
+                        timer.interrupt();
+                    }
+                    isRun = false;
+                    Toast.makeText(FloatingButtonService.this, getString(R.string.Suspended_window_closed), Toast.LENGTH_SHORT).show();
                     windowManager.removeViewImmediate(view);
+                    floatingView = null;
                 }
             });
             list = view.findViewById(R.id.float_list);
@@ -239,7 +275,7 @@ public class FloatingButtonService extends Service {
                         final Handler closeMusicListHand = new Handler(Looper.myLooper()) {
                             @Override
                             public void handleMessage(Message msg) {
-                                stopSelf();
+                                //只关闭浮窗播放列表，保留主悬浮窗和当前乐器/歌曲状态
                                 windowManager.removeView(musicListView);
                             }
                         };
@@ -252,7 +288,14 @@ public class FloatingButtonService extends Service {
                             @Override
                             public void onItemClick(View v, int position) {
                                 Toast.makeText(FloatingButtonService.this, musicNames.get(position), Toast.LENGTH_SHORT).show();
-                                noteList = floatListManager.getFloatMusicBean(musicNames.get(position)).noteList;
+                                FloatMusicBean musicBean = floatListManager.getFloatMusicBean(musicNames.get(position));
+                                if (musicBean == null || musicBean.noteList == null || musicBean.noteList.isEmpty()) {
+                                    Toast.makeText(FloatingButtonService.this, R.string.empty_note_list, Toast.LENGTH_SHORT).show();
+                                    return;
+                                }
+                                noteList = musicBean.noteList;
+                                //切换歌曲时同步切换乐器类型，笛子使用笛子的单排坐标
+                                instrumentType = musicBean.type;
                                 speed = 1;
                                 TextView textView = view.findViewById(R.id.midi_name);
                                 textView.setText(musicNames.get(position));
@@ -281,18 +324,30 @@ public class FloatingButtonService extends Service {
             public void run() {
                 //Toast.makeText(FloatingButtonService.this, "演奏开始!", Toast.LENGTH_SHORT).show();
                 keyCoordinates = getSharedPreferences("key_coordinates", Context.MODE_PRIVATE);
-                int[] input_x = {
-                        keyCoordinates.getInt("x1", 0),
-                        keyCoordinates.getInt("x2", 0),
-                        keyCoordinates.getInt("x3", 0),
-                        keyCoordinates.getInt("x4", 0),
-                        keyCoordinates.getInt("x5", 0),
-                        keyCoordinates.getInt("x6", 0),
-                        keyCoordinates.getInt("x7", 0)};
-                int[] input_y = {
-                        keyCoordinates.getInt("y3", 0),
-                        keyCoordinates.getInt("y2", 0),
-                        keyCoordinates.getInt("y1", 0)};
+                int[] input_x;
+                int[] input_y;
+                if (instrumentType == FloatListManager.MI_TYPE_FLUTE) {
+                    //笛子：单排7键，坐标独立保存在 flute_x1~x7、flute_y1
+                    input_x = new int[7];
+                    for (int i = 0; i < 7; i++) {
+                        input_x[i] = keyCoordinates.getInt("flute_x" + (i + 1), 0);
+                    }
+                    int fluteY = keyCoordinates.getInt("flute_y1", 0);
+                    input_y = new int[]{fluteY, fluteY, fluteY};
+                } else {
+                    input_x = new int[]{
+                            keyCoordinates.getInt("x1", 0),
+                            keyCoordinates.getInt("x2", 0),
+                            keyCoordinates.getInt("x3", 0),
+                            keyCoordinates.getInt("x4", 0),
+                            keyCoordinates.getInt("x5", 0),
+                            keyCoordinates.getInt("x6", 0),
+                            keyCoordinates.getInt("x7", 0)};
+                    input_y = new int[]{
+                            keyCoordinates.getInt("y3", 0),
+                            keyCoordinates.getInt("y2", 0),
+                            keyCoordinates.getInt("y1", 0)};
+                }
                 long nextTick;
 
                 totalTimeHand.sendEmptyMessage((int) (noteList.get(noteList.size() - 1).getTick() * speed));
@@ -341,14 +396,21 @@ public class FloatingButtonService extends Service {
                         for (int i = 0; i < ASetOfNotes.size(); i++) {
                             int x = 0;
                             int y = 0;
-                            if (ASetOfNotes.get(i).getValue() <= 7) {
-                                x = input_x[ASetOfNotes.get(i).getValue() - 1];
+                            int noteValue = ASetOfNotes.get(i).getValue();
+                            if (instrumentType == FloatListManager.MI_TYPE_FLUTE) {
+                                //笛子的音符值固定为1~7，全部落在单排的y1上
+                                if (noteValue >= 1 && noteValue <= 7) {
+                                    x = input_x[noteValue - 1];
+                                    y = input_y[0];
+                                }
+                            } else if (noteValue <= 7) {
+                                x = input_x[noteValue - 1];
                                 y = input_y[0];
-                            } else if (ASetOfNotes.get(i).getValue() >= 8 && ASetOfNotes.get(i).getValue() <= 14) {
-                                x = input_x[ASetOfNotes.get(i).getValue() - 8];
+                            } else if (noteValue >= 8 && noteValue <= 14) {
+                                x = input_x[noteValue - 8];
                                 y = input_y[1];
-                            } else if (ASetOfNotes.get(i).getValue() >= 15 && ASetOfNotes.get(i).getValue() <= 21) {
-                                x = input_x[ASetOfNotes.get(i).getValue() - 15];
+                            } else if (noteValue >= 15 && noteValue <= 21) {
+                                x = input_x[noteValue - 15];
                                 y = input_y[2];
                             }
                             xs[i] = x;
@@ -432,12 +494,20 @@ public class FloatingButtonService extends Service {
     public void click(int[] xs, int[] ys, long time) {
         System.out.println("点击器已执行");
         GestureDescription.Builder gd = new GestureDescription.Builder();
+        int strokeCount = 0;
         for (int i = 0; i < xs.length; i++) {
+            //坐标为0表示该乐器没有配置这个键，跳过以免误触屏幕左上角
+            if (xs[i] <= 0 || ys[i] <= 0) {
+                continue;
+            }
             Path path = new Path();
             path.moveTo(xs[i], ys[i]);
             gd.addStroke(new GestureDescription.StrokeDescription(path, 0, time));
+            strokeCount++;
         }
-
+        if (strokeCount == 0) {
+            return;
+        }
         ClickService.mService.dispatchGesture(gd.build(), new AccessibilityService.GestureResultCallback() {
             @Override
             public void onCompleted(GestureDescription gestureDescription) {
@@ -454,6 +524,14 @@ public class FloatingButtonService extends Service {
 
     @Override
     public void onDestroy() {
+        if (floatingView != null) {
+            try {
+                windowManager.removeViewImmediate(floatingView);
+            } catch (Exception e) {
+                e.printStackTrace();
+            }
+            floatingView = null;
+        }
         super.onDestroy();
     }
 }

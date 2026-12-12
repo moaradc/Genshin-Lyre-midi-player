@@ -8,6 +8,8 @@ import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Point;
+import android.media.AudioAttributes;
+import android.media.SoundPool;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -21,12 +23,14 @@ import android.view.WindowManager;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.ImageView;
 import android.widget.RadioGroup;
 import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.cardview.widget.CardView;
 
 import com.alibaba.fastjson.JSON;
 import com.alibaba.fastjson.JSONObject;
@@ -55,6 +59,12 @@ public class AdjustAndStartActivity extends AppCompatActivity implements View.On
     Spinner spinner7;
     RadioGroup blackKeySettings;
     RadioGroup rg_musicInstrumentType;
+    //琴（风物之诗琴/镜花之琴/老旧的诗琴）的音域选择卡片，笛子为单排7键，不需要该卡片
+    CardView rangeCard;
+    //坐标卡片中的键位示意图，笛子与琴使用不同的图片
+    ImageView keyMapImage;
+    TextView fluteCoordinateHint;
+    Button flutePreviewButton;
     float speed = -1;
     int transposition = 11;
     int currentTransposition = -1;
@@ -64,6 +74,35 @@ public class AdjustAndStartActivity extends AppCompatActivity implements View.On
     static Uri midiUri;
     static String midiName;
     FloatListManager floatListManager;
+    MusicInstrumentType currentInstrumentType = MusicInstrumentType.lyre;
+
+    //笛子音色试听（音频来自需求中提供的2.txt，已提取为raw资源）
+    private SoundPool fluteSoundPool;
+    private final int[] fluteSoundIds = new int[7];
+    private int flutePreviewIndex = 0;
+    private final Handler flutePreviewHandler = new Handler(Looper.getMainLooper());
+    private final Runnable flutePreviewRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (fluteSoundPool == null) {
+                return;
+            }
+            if (flutePreviewIndex >= fluteSoundIds.length) {
+                flutePreviewIndex = 0;
+                return;
+            }
+            int soundId = fluteSoundIds[flutePreviewIndex];
+            if (soundId != 0) {
+                fluteSoundPool.play(soundId, 1f, 1f, 1, 0, 1f);
+            }
+            flutePreviewIndex++;
+            if (flutePreviewIndex < fluteSoundIds.length) {
+                flutePreviewHandler.postDelayed(this, 280);
+            } else {
+                flutePreviewIndex = 0;
+            }
+        }
+    };
 
     @Override
     public boolean onOptionsItemSelected(MenuItem item) {
@@ -174,6 +213,10 @@ public class AdjustAndStartActivity extends AppCompatActivity implements View.On
         this.setSpinner(spinner7, R.array.spinner7_array, 0);
         blackKeySettings = (RadioGroup) findViewById(R.id.black_key_settings);
         rg_musicInstrumentType = findViewById(R.id.music_instrument_type);
+        rangeCard = findViewById(R.id.range_card);
+        keyMapImage = findViewById(R.id.key_map);
+        fluteCoordinateHint = findViewById(R.id.flute_coordinate_hint);
+        flutePreviewButton = findViewById(R.id.flute_preview);
         final EditText x1 = findViewById(R.id.x1);
         final EditText x2 = findViewById(R.id.x2);
         final EditText x3 = findViewById(R.id.x3);
@@ -185,45 +228,28 @@ public class AdjustAndStartActivity extends AppCompatActivity implements View.On
         final EditText y2 = findViewById(R.id.y2);
         final EditText y3 = findViewById(R.id.y3);
 
-        if (keyCoordinates.contains("x1")) {
-            x1.setText(keyCoordinates.getInt("x1", 0) + "");
-            x2.setText(keyCoordinates.getInt("x2", 0) + "");
-            x3.setText(keyCoordinates.getInt("x3", 0) + "");
-            x4.setText(keyCoordinates.getInt("x4", 0) + "");
-            x5.setText(keyCoordinates.getInt("x5", 0) + "");
-            x6.setText(keyCoordinates.getInt("x6", 0) + "");
-            x7.setText(keyCoordinates.getInt("x7", 0) + "");
-            y1.setText(keyCoordinates.getInt("y1", 0) + "");
-            y2.setText(keyCoordinates.getInt("y2", 0) + "");
-            y3.setText(keyCoordinates.getInt("y3", 0) + "");
-        } else {
-            //自动填写坐标，根据屏幕分辨率
-            try {
-                InputStream inputStream = getResources().getAssets().open("ResolutionCoordinateMapping.json");
-                byte[] buffer = new byte[inputStream.available()];
-                inputStream.read(buffer, 0, inputStream.available());
-                String JSONString = new String(buffer);
-                JSONObject coordinateMappingJSON = JSON.parseObject(JSONString);
-                String resolution = getResolution();
-                if (coordinateMappingJSON.containsKey(resolution)) {
-                    Toast.makeText(this, "已根据您的屏幕分辨率：" + resolution + "自动填写坐标！（需自行保存）", Toast.LENGTH_LONG).show();
-                    JSONObject coordinatesJSON = coordinateMappingJSON.getJSONObject(resolution);
-                    x1.setText(coordinatesJSON.getString("x1"));
-                    x2.setText(coordinatesJSON.getString("x2"));
-                    x3.setText(coordinatesJSON.getString("x3"));
-                    x4.setText(coordinatesJSON.getString("x4"));
-                    x5.setText(coordinatesJSON.getString("x5"));
-                    x6.setText(coordinatesJSON.getString("x6"));
-                    x7.setText(coordinatesJSON.getString("x7"));
-                    y1.setText(coordinatesJSON.getString("y1"));
-                    y2.setText(coordinatesJSON.getString("y2"));
-                    y3.setText(coordinatesJSON.getString("y3"));
-                }
-            } catch (IOException e) {
-                e.printStackTrace();
+        //笛子音色试听
+        initFlutePreview();
+        flutePreviewButton.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                stopFlutePreview();
+                Toast.makeText(AdjustAndStartActivity.this, R.string.flute_preview_toast, Toast.LENGTH_SHORT).show();
+                flutePreviewIndex = 0;
+                flutePreviewHandler.post(flutePreviewRunnable);
             }
-        }
+        });
 
+        //切换乐器时同步切换音域卡片、键位图和坐标输入项
+        rg_musicInstrumentType.setOnCheckedChangeListener(new RadioGroup.OnCheckedChangeListener() {
+            @Override
+            public void onCheckedChanged(RadioGroup group, int checkedId) {
+                updateInstrumentUi();
+            }
+        });
+
+        //根据当前乐器加载对应的坐标；琴仍支持按分辨率自动填写，笛子需要用户自行测量一行坐标
+        updateInstrumentUi();
 
         Button startSettings = findViewById(R.id.launch_setting);
         startSettings.setOnClickListener(new View.OnClickListener() {
@@ -237,27 +263,7 @@ public class AdjustAndStartActivity extends AppCompatActivity implements View.On
         saveCoordinates.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View view) {
-                try {
-                    keyCoordinates.edit().putInt("x1", Integer.parseInt(x1.getText().toString())).
-                            putInt("x2", Integer.parseInt(x2.getText().toString())).
-                            putInt("x3", Integer.parseInt(x3.getText().toString())).
-                            putInt("x4", Integer.parseInt(x4.getText().toString())).
-                            putInt("x5", Integer.parseInt(x5.getText().toString())).
-                            putInt("x6", Integer.parseInt(x6.getText().toString())).
-                            putInt("x7", Integer.parseInt(x7.getText().toString())).
-                            putInt("y1", Integer.parseInt(y1.getText().toString())).
-                            putInt("y2", Integer.parseInt(y2.getText().toString())).
-                            putInt("y3", Integer.parseInt(y3.getText().toString())).commit();
-                    Toast.makeText(AdjustAndStartActivity.this, R.string.saved_successfully, Toast.LENGTH_LONG).show();
-                } catch (NumberFormatException e) {
-                    e.printStackTrace();
-                    new AlertDialog.Builder(AdjustAndStartActivity.this).setTitle(R.string.save_failed).setMessage(R.string.save_failed_msg).setPositiveButton(R.string.got_it, new DialogInterface.OnClickListener() {
-                        @Override
-                        public void onClick(DialogInterface dialogInterface, int i) {
-
-                        }
-                    }).show();
-                }
+                saveCoordinates();
             }
         });
         Button analyze = findViewById(R.id.analyze);
@@ -269,6 +275,9 @@ public class AdjustAndStartActivity extends AppCompatActivity implements View.On
                 final ProgressDialog analyzing = new ProgressDialog(AdjustAndStartActivity.this).show(AdjustAndStartActivity.this, getString(R.string.analyzing), getString(R.string.analyzing_msg), false, true);
                 analyzing.show();
                 final String[] tanspositionString = {"+11", "+10", "+9", "+8", "+7", "+6", "+5", "+4", "+3", "+2", "+1", "0", "-1", "-2", "-3", "-4", "-5", "-6", "-7", "-8", "-9", "-10", "-11"};
+                //在界面线程中读取一次设置，避免在子线程中访问控件
+                final MusicInstrumentType instrumentType = getMusicInstrumentType();
+                final int[] spinnerSettings = getSpinnerSettings();
 
                 final Handler hand = new Handler(Looper.myLooper()) {
                     public void handleMessage(Message msg) {
@@ -317,15 +326,23 @@ public class AdjustAndStartActivity extends AppCompatActivity implements View.On
                         ArrayList<Note> noteArrayList = MidiProcessor.processorToNoteListAndHandleExceptions(AdjustAndStartActivity.this, getContentResolver(), midiUri);
                         if (noteArrayList != null) {
                             for (int i = 0; i < tanspositionString.length; i++) {
-                                int blackKeyQuantity = 0;
-                                if (getMusicInstrumentType() == MusicInstrumentType.lyre) {
+                                int blackKeyQuantity;
+                                if (instrumentType == MusicInstrumentType.lyre) {
                                     blackKeyQuantity = MidiProcessor.analyzeBlackKeyQuantity(noteArrayList, (11 - i));
-                                } else if (getMusicInstrumentType() == MusicInstrumentType.oldLyre) {
-                                    blackKeyQuantity = MidiProcessor.analyzeInvalidKeyQuantityForOldLyre(noteArrayList, (11 - i), getSpinnerSettings());
+                                    tanspositionString[i] += ("  " + getString(R.string.black_quantity) + (blackKeyQuantity / 2));
+                                } else if (instrumentType == MusicInstrumentType.oldLyre) {
+                                    blackKeyQuantity = MidiProcessor.analyzeInvalidKeyQuantityForOldLyre(noteArrayList, (11 - i), spinnerSettings);
+                                    tanspositionString[i] += ("  " + getString(R.string.black_quantity) + (blackKeyQuantity / 2));
+                                } else if (instrumentType == MusicInstrumentType.flute) {
+                                    //笛子的黑键数直接显示实际数量，不做除2处理
+                                    blackKeyQuantity = MidiProcessor.analyzeInvalidKeyQuantityForFlute(noteArrayList, (11 - i));
+                                    tanspositionString[i] += ("  " + getString(R.string.black_quantity) + blackKeyQuantity);
                                 }
-                                tanspositionString[i] += ("  " + getString(R.string.black_quantity) + (blackKeyQuantity / 2));
                             }
                             hand.sendEmptyMessage(1);
+                        } else {
+                            //读取失败时关闭进度框，避免一直转圈
+                            hand.sendEmptyMessage(2);
                         }
                     }
                 });
@@ -365,27 +382,55 @@ public class AdjustAndStartActivity extends AppCompatActivity implements View.On
                             @Override
                             public void onClick(DialogInterface dialog, int which) {
                                 // 获取输入框的内容
+                                final String saveName = text.getText().toString().trim();
+                                if (saveName.isEmpty()) {
+                                    Toast.makeText(AdjustAndStartActivity.this, R.string.mingchengbunengweikong, Toast.LENGTH_SHORT).show();
+                                    return;
+                                }
+                                final MusicInstrumentType instrumentType = getMusicInstrumentType();
+                                final int selectedTransposition = transposition;
+                                final int[] spinnerSettings = getSpinnerSettings();
+                                final InvalidKeySetting invalidKeySetting = getInvalidKeySettings();
                                 Thread processMidiThread = new Thread(new Runnable() {
                                     @Override
                                     public void run() {
                                         ArrayList<Note> noteList = null;
-                                        if (getMusicInstrumentType() == MusicInstrumentType.lyre) {
-                                            noteList = MidiProcessor.toLyreNoteList(MidiProcessor.processorToNoteListAndHandleExceptions(AdjustAndStartActivity.this, getContentResolver(), midiUri), transposition, getSpinnerSettings(), getInvalidKeySettings());
-                                        } else if (getMusicInstrumentType() == MusicInstrumentType.oldLyre){
-                                            noteList = MidiProcessor.toOldLyreNoteList(MidiProcessor.processorToNoteListAndHandleExceptions(AdjustAndStartActivity.this, getContentResolver(), midiUri), transposition, getSpinnerSettings(), getInvalidKeySettings());
+                                        if (instrumentType == MusicInstrumentType.lyre) {
+                                            noteList = MidiProcessor.toLyreNoteList(MidiProcessor.processorToNoteListAndHandleExceptions(AdjustAndStartActivity.this, getContentResolver(), midiUri), selectedTransposition, spinnerSettings, invalidKeySetting);
+                                        } else if (instrumentType == MusicInstrumentType.oldLyre) {
+                                            noteList = MidiProcessor.toOldLyreNoteList(MidiProcessor.processorToNoteListAndHandleExceptions(AdjustAndStartActivity.this, getContentResolver(), midiUri), selectedTransposition, spinnerSettings, invalidKeySetting);
+                                        } else if (instrumentType == MusicInstrumentType.flute) {
+                                            noteList = MidiProcessor.toFluteNoteList(MidiProcessor.processorToNoteListAndHandleExceptions(AdjustAndStartActivity.this, getContentResolver(), midiUri), selectedTransposition, invalidKeySetting);
                                         }
-                                        if (floatListManager.insertMusic(text.getText().toString(),getMusicInstrumentType() == MusicInstrumentType.lyre ? FloatListManager.MI_TYPE_LYRE : FloatListManager.MI_TYPE_OLD_LYRE, noteList)) {
+                                        if (noteList == null || noteList.isEmpty()) {
                                             runOnUiThread(new Runnable() {
                                                 @Override
                                                 public void run() {
-                                                    Toast.makeText(AdjustAndStartActivity.this, text.getText().toString() + "  已保存到播放列表", Toast.LENGTH_SHORT).show();
+                                                    Toast.makeText(AdjustAndStartActivity.this, R.string.empty_note_list, Toast.LENGTH_LONG).show();
+                                                }
+                                            });
+                                            return;
+                                        }
+                                        int musicType;
+                                        if (instrumentType == MusicInstrumentType.lyre) {
+                                            musicType = FloatListManager.MI_TYPE_LYRE;
+                                        } else if (instrumentType == MusicInstrumentType.oldLyre) {
+                                            musicType = FloatListManager.MI_TYPE_OLD_LYRE;
+                                        } else {
+                                            musicType = FloatListManager.MI_TYPE_FLUTE;
+                                        }
+                                        if (floatListManager.insertMusic(saveName, musicType, noteList)) {
+                                            runOnUiThread(new Runnable() {
+                                                @Override
+                                                public void run() {
+                                                    Toast.makeText(AdjustAndStartActivity.this, saveName + "  已保存到播放列表", Toast.LENGTH_SHORT).show();
                                                 }
                                             });
                                         } else {
                                             runOnUiThread(new Runnable() {
                                                 @Override
                                                 public void run() {
-                                                    Toast.makeText(AdjustAndStartActivity.this, text.getText().toString() + "  保存失败", Toast.LENGTH_SHORT).show();
+                                                    Toast.makeText(AdjustAndStartActivity.this, saveName + "  保存失败", Toast.LENGTH_SHORT).show();
                                                 }
                                             });
                                         }
@@ -407,6 +452,212 @@ public class AdjustAndStartActivity extends AppCompatActivity implements View.On
         });
     }
 
+    /**
+     * 根据当前选中的乐器刷新界面：
+     * 1. 笛子隐藏“选择钢琴按键对应原神键位的范围”卡片（笛子只有一排）；
+     * 2. 笛子隐藏y2/y3，只保留一行y坐标；
+     * 3. 切换键位示意图和坐标提示；
+     * 4. 加载该乐器独立保存的坐标。
+     */
+    private void updateInstrumentUi() {
+        currentInstrumentType = getMusicInstrumentType();
+        boolean isFlute = currentInstrumentType == MusicInstrumentType.flute;
+        rangeCard.setVisibility(isFlute ? View.GONE : View.VISIBLE);
+        findViewById(R.id.y2).setVisibility(isFlute ? View.GONE : View.VISIBLE);
+        findViewById(R.id.y3).setVisibility(isFlute ? View.GONE : View.VISIBLE);
+        fluteCoordinateHint.setVisibility(isFlute ? View.VISIBLE : View.GONE);
+        flutePreviewButton.setVisibility(isFlute ? View.VISIBLE : View.GONE);
+        keyMapImage.setImageResource(isFlute ? R.drawable.flute_key_map : R.drawable.key_map);
+        if (!isFlute) {
+            stopFlutePreview();
+        }
+        loadCoordinates(currentInstrumentType);
+    }
+
+    private void loadCoordinates(MusicInstrumentType type) {
+        EditText x1 = findViewById(R.id.x1);
+        EditText x2 = findViewById(R.id.x2);
+        EditText x3 = findViewById(R.id.x3);
+        EditText x4 = findViewById(R.id.x4);
+        EditText x5 = findViewById(R.id.x5);
+        EditText x6 = findViewById(R.id.x6);
+        EditText x7 = findViewById(R.id.x7);
+        EditText y1 = findViewById(R.id.y1);
+        EditText y2 = findViewById(R.id.y2);
+        EditText y3 = findViewById(R.id.y3);
+
+        if (type == MusicInstrumentType.flute) {
+            if (keyCoordinates.contains("flute_x1")) {
+                x1.setText(String.valueOf(keyCoordinates.getInt("flute_x1", 0)));
+                x2.setText(String.valueOf(keyCoordinates.getInt("flute_x2", 0)));
+                x3.setText(String.valueOf(keyCoordinates.getInt("flute_x3", 0)));
+                x4.setText(String.valueOf(keyCoordinates.getInt("flute_x4", 0)));
+                x5.setText(String.valueOf(keyCoordinates.getInt("flute_x5", 0)));
+                x6.setText(String.valueOf(keyCoordinates.getInt("flute_x6", 0)));
+                x7.setText(String.valueOf(keyCoordinates.getInt("flute_x7", 0)));
+                y1.setText(String.valueOf(keyCoordinates.getInt("flute_y1", 0)));
+            } else {
+                //笛子的游戏内键位与琴不同，不能直接套用琴的分辨率坐标，需用户自行测量
+                clearCoordinates(x1, x2, x3, x4, x5, x6, x7, y1, y2, y3);
+            }
+            y2.setText("");
+            y3.setText("");
+        } else {
+            if (keyCoordinates.contains("x1")) {
+                x1.setText(String.valueOf(keyCoordinates.getInt("x1", 0)));
+                x2.setText(String.valueOf(keyCoordinates.getInt("x2", 0)));
+                x3.setText(String.valueOf(keyCoordinates.getInt("x3", 0)));
+                x4.setText(String.valueOf(keyCoordinates.getInt("x4", 0)));
+                x5.setText(String.valueOf(keyCoordinates.getInt("x5", 0)));
+                x6.setText(String.valueOf(keyCoordinates.getInt("x6", 0)));
+                x7.setText(String.valueOf(keyCoordinates.getInt("x7", 0)));
+                y1.setText(String.valueOf(keyCoordinates.getInt("y1", 0)));
+                y2.setText(String.valueOf(keyCoordinates.getInt("y2", 0)));
+                y3.setText(String.valueOf(keyCoordinates.getInt("y3", 0)));
+            } else {
+                //自动填写坐标，根据屏幕分辨率
+                autoFillLyreCoordinates(x1, x2, x3, x4, x5, x6, x7, y1, y2, y3);
+            }
+        }
+    }
+
+    private void autoFillLyreCoordinates(EditText x1, EditText x2, EditText x3, EditText x4, EditText x5, EditText x6, EditText x7, EditText y1, EditText y2, EditText y3) {
+        try {
+            InputStream inputStream = getResources().getAssets().open("ResolutionCoordinateMapping.json");
+            byte[] buffer = new byte[inputStream.available()];
+            inputStream.read(buffer, 0, inputStream.available());
+            inputStream.close();
+            String JSONString = new String(buffer);
+            JSONObject coordinateMappingJSON = JSON.parseObject(JSONString);
+            String resolution = getResolution();
+            if (coordinateMappingJSON.containsKey(resolution)) {
+                Toast.makeText(this, "已根据您的屏幕分辨率：" + resolution + "自动填写坐标！（需自行保存）", Toast.LENGTH_LONG).show();
+                JSONObject coordinatesJSON = coordinateMappingJSON.getJSONObject(resolution);
+                x1.setText(coordinatesJSON.getString("x1"));
+                x2.setText(coordinatesJSON.getString("x2"));
+                x3.setText(coordinatesJSON.getString("x3"));
+                x4.setText(coordinatesJSON.getString("x4"));
+                x5.setText(coordinatesJSON.getString("x5"));
+                x6.setText(coordinatesJSON.getString("x6"));
+                x7.setText(coordinatesJSON.getString("x7"));
+                y1.setText(coordinatesJSON.getString("y1"));
+                y2.setText(coordinatesJSON.getString("y2"));
+                y3.setText(coordinatesJSON.getString("y3"));
+            }
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
+    }
+
+    private void clearCoordinates(EditText x1, EditText x2, EditText x3, EditText x4, EditText x5, EditText x6, EditText x7, EditText y1, EditText y2, EditText y3) {
+        x1.setText("");
+        x2.setText("");
+        x3.setText("");
+        x4.setText("");
+        x5.setText("");
+        x6.setText("");
+        x7.setText("");
+        y1.setText("");
+        y2.setText("");
+        y3.setText("");
+    }
+
+    private boolean hasSavedCoordinates(MusicInstrumentType type) {
+        String prefix = type == MusicInstrumentType.flute ? "flute_" : "";
+        return keyCoordinates.contains(prefix + "x1") && keyCoordinates.getInt(prefix + "x1", 0) > 0;
+    }
+
+    private int parseCoordinate(EditText editText) {
+        return Integer.parseInt(editText.getText().toString().trim());
+    }
+
+    private void saveCoordinates() {
+        MusicInstrumentType type = getMusicInstrumentType();
+        boolean isFlute = type == MusicInstrumentType.flute;
+        EditText x1 = findViewById(R.id.x1);
+        EditText x2 = findViewById(R.id.x2);
+        EditText x3 = findViewById(R.id.x3);
+        EditText x4 = findViewById(R.id.x4);
+        EditText x5 = findViewById(R.id.x5);
+        EditText x6 = findViewById(R.id.x6);
+        EditText x7 = findViewById(R.id.x7);
+        EditText y1 = findViewById(R.id.y1);
+        EditText y2 = findViewById(R.id.y2);
+        EditText y3 = findViewById(R.id.y3);
+        SharedPreferences.Editor editor = keyCoordinates.edit();
+        try {
+            String prefix = isFlute ? "flute_" : "";
+            editor.putInt(prefix + "x1", parseCoordinate(x1)).
+                    putInt(prefix + "x2", parseCoordinate(x2)).
+                    putInt(prefix + "x3", parseCoordinate(x3)).
+                    putInt(prefix + "x4", parseCoordinate(x4)).
+                    putInt(prefix + "x5", parseCoordinate(x5)).
+                    putInt(prefix + "x6", parseCoordinate(x6)).
+                    putInt(prefix + "x7", parseCoordinate(x7)).
+                    putInt(prefix + "y1", parseCoordinate(y1));
+            if (!isFlute) {
+                editor.putInt("y2", parseCoordinate(y2)).
+                        putInt("y3", parseCoordinate(y3));
+            }
+            editor.commit();
+            Toast.makeText(AdjustAndStartActivity.this, R.string.saved_successfully, Toast.LENGTH_LONG).show();
+        } catch (NumberFormatException e) {
+            e.printStackTrace();
+            new AlertDialog.Builder(AdjustAndStartActivity.this).setTitle(R.string.save_failed).setMessage(R.string.save_failed_msg).setPositiveButton(R.string.got_it, new DialogInterface.OnClickListener() {
+                @Override
+                public void onClick(DialogInterface dialogInterface, int i) {
+
+                }
+            }).show();
+        }
+    }
+
+    private void initFlutePreview() {
+        if (fluteSoundPool != null) {
+            return;
+        }
+        AudioAttributes audioAttributes = new AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_MEDIA)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build();
+        fluteSoundPool = new SoundPool.Builder()
+                .setMaxStreams(1)
+                .setAudioAttributes(audioAttributes)
+                .build();
+        fluteSoundIds[0] = fluteSoundPool.load(this, R.raw.flute_do, 1);
+        fluteSoundIds[1] = fluteSoundPool.load(this, R.raw.flute_re, 1);
+        fluteSoundIds[2] = fluteSoundPool.load(this, R.raw.flute_mi, 1);
+        fluteSoundIds[3] = fluteSoundPool.load(this, R.raw.flute_fa, 1);
+        fluteSoundIds[4] = fluteSoundPool.load(this, R.raw.flute_so, 1);
+        fluteSoundIds[5] = fluteSoundPool.load(this, R.raw.flute_la, 1);
+        fluteSoundIds[6] = fluteSoundPool.load(this, R.raw.flute_ti, 1);
+    }
+
+    private void stopFlutePreview() {
+        flutePreviewHandler.removeCallbacks(flutePreviewRunnable);
+        flutePreviewIndex = 0;
+        if (fluteSoundPool != null) {
+            fluteSoundPool.autoPause();
+        }
+    }
+
+    @Override
+    protected void onRestoreInstanceState(Bundle savedInstanceState) {
+        super.onRestoreInstanceState(savedInstanceState);
+        //旋转屏幕后RadioGroup会恢复选中项，这里再同步一次乐器相关的界面
+        updateInstrumentUi();
+    }
+
+    @Override
+    protected void onDestroy() {
+        stopFlutePreview();
+        if (fluteSoundPool != null) {
+            fluteSoundPool.release();
+            fluteSoundPool = null;
+        }
+        super.onDestroy();
+    }
+
     public void setSpinner(Spinner spinner, int textArrayResId, int selection) {
         ArrayAdapter adapter = ArrayAdapter.createFromResource(this, textArrayResId, android.R.layout.simple_spinner_item);
         adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
@@ -419,8 +670,11 @@ public class AdjustAndStartActivity extends AppCompatActivity implements View.On
     //处理midi&打开悬浮窗
     @Override
     public void onClick(View view) {
-        if (!keyCoordinates.contains("x1")) {
-            new AlertDialog.Builder(AdjustAndStartActivity.this).setTitle(R.string.Error_coordinates_are_empty).setMessage(R.string.Error_coordinates_are_empty_msg).setPositiveButton(R.string.got_it, new DialogInterface.OnClickListener() {
+        if (!hasSavedCoordinates(currentInstrumentType)) {
+            int messageResId = currentInstrumentType == MusicInstrumentType.flute
+                    ? R.string.flute_coordinate_empty
+                    : R.string.Error_coordinates_are_empty_msg;
+            new AlertDialog.Builder(AdjustAndStartActivity.this).setTitle(R.string.Error_coordinates_are_empty).setMessage(messageResId).setPositiveButton(R.string.got_it, new DialogInterface.OnClickListener() {
                 @Override
                 public void onClick(DialogInterface dialogInterface, int i) {
 
@@ -442,22 +696,47 @@ public class AdjustAndStartActivity extends AppCompatActivity implements View.On
                 //判断是否有无障碍权限
                 if (AccessibilityUtil.checkPermission(AdjustAndStartActivity.this)) {
                     midi_info.edit().putBoolean("isMusicList", false).commit();
+                    final MusicInstrumentType instrumentType = getMusicInstrumentType();
+                    final int selectedTransposition = transposition;
+                    final int[] spinnerSettings = getSpinnerSettings();
+                    final InvalidKeySetting invalidKeySetting = getInvalidKeySettings();
                     Thread processMidiThread = new Thread(new Runnable() {
                         @Override
                         public void run() {
                             ArrayList<Note> noteList = null;
-                            if (getMusicInstrumentType() == MusicInstrumentType.lyre) {
-                                noteList = MidiProcessor.toLyreNoteList(MidiProcessor.processorToNoteListAndHandleExceptions(AdjustAndStartActivity.this, getContentResolver(), midiUri), transposition, getSpinnerSettings(), getInvalidKeySettings());
-                            } else if (getMusicInstrumentType() == MusicInstrumentType.oldLyre){
-                                noteList = MidiProcessor.toOldLyreNoteList(MidiProcessor.processorToNoteListAndHandleExceptions(AdjustAndStartActivity.this, getContentResolver(), midiUri), transposition, getSpinnerSettings(), getInvalidKeySettings());
+                            if (instrumentType == MusicInstrumentType.lyre) {
+                                noteList = MidiProcessor.toLyreNoteList(MidiProcessor.processorToNoteListAndHandleExceptions(AdjustAndStartActivity.this, getContentResolver(), midiUri), selectedTransposition, spinnerSettings, invalidKeySetting);
+                            } else if (instrumentType == MusicInstrumentType.oldLyre) {
+                                noteList = MidiProcessor.toOldLyreNoteList(MidiProcessor.processorToNoteListAndHandleExceptions(AdjustAndStartActivity.this, getContentResolver(), midiUri), selectedTransposition, spinnerSettings, invalidKeySetting);
+                            } else if (instrumentType == MusicInstrumentType.flute) {
+                                noteList = MidiProcessor.toFluteNoteList(MidiProcessor.processorToNoteListAndHandleExceptions(AdjustAndStartActivity.this, getContentResolver(), midiUri), selectedTransposition, invalidKeySetting);
+                            }
+                            if (noteList == null || noteList.isEmpty()) {
+                                runOnUiThread(new Runnable() {
+                                    @Override
+                                    public void run() {
+                                        Toast.makeText(AdjustAndStartActivity.this, R.string.empty_note_list, Toast.LENGTH_LONG).show();
+                                    }
+                                });
+                                return;
                             }
                             long noteListId = NoteListStorage.putNoteList(noteList);
+                            int musicType;
+                            if (instrumentType == MusicInstrumentType.lyre) {
+                                musicType = FloatListManager.MI_TYPE_LYRE;
+                            } else if (instrumentType == MusicInstrumentType.oldLyre) {
+                                musicType = FloatListManager.MI_TYPE_OLD_LYRE;
+                            } else {
+                                musicType = FloatListManager.MI_TYPE_FLUTE;
+                            }
+                            final int finalMusicType = musicType;
                             runOnUiThread(new Runnable() {
                                 @Override
                                 public void run() {
                                     Intent intent = new Intent(AdjustAndStartActivity.this, FloatingButtonService.class);
                                     intent.putExtra("name", midiName);
                                     intent.putExtra("noteListKey", noteListId);
+                                    intent.putExtra("instrumentType", finalMusicType);
                                     startService(intent);
                                 }
                             });
@@ -556,6 +835,8 @@ public class AdjustAndStartActivity extends AppCompatActivity implements View.On
                 return MusicInstrumentType.lyre;
             case R.id.cb_old_lrye:
                 return MusicInstrumentType.oldLyre;
+            case R.id.cb_flute:
+                return MusicInstrumentType.flute;
         }
         return MusicInstrumentType.lyre;
     }
@@ -584,4 +865,3 @@ public class AdjustAndStartActivity extends AppCompatActivity implements View.On
     }
 
 }
-

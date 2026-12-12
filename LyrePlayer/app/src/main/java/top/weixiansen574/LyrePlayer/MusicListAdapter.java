@@ -13,6 +13,7 @@ import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.ImageView;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.recyclerview.widget.RecyclerView;
@@ -45,10 +46,15 @@ public class MusicListAdapter extends RecyclerView.Adapter<MusicListAdapter.MyVi
     @Override
     public void onBindViewHolder(@NonNull MyViewHolder holder, int position) {
         FloatMusicBean musicBean = floatListManager.getFloatMusicBean(musicNames.get(position));
+        if (musicBean == null) {
+            return;
+        }
         if (musicBean.type == FloatListManager.MI_TYPE_LYRE) {
             holder.img_icon.setImageDrawable(context.getDrawable(R.drawable.lrye_round_icon));
         } else if (musicBean.type == FloatListManager.MI_TYPE_OLD_LYRE) {
             holder.img_icon.setImageDrawable(context.getDrawable(R.drawable.old_lyre_round_icon));
+        } else if (musicBean.type == FloatListManager.MI_TYPE_FLUTE) {
+            holder.img_icon.setImageDrawable(context.getDrawable(R.drawable.flute_round_icon));
         }
         holder.txv_name.setText(musicBean.name);
         Activity activity = (Activity) context;
@@ -76,9 +82,15 @@ public class MusicListAdapter extends RecyclerView.Adapter<MusicListAdapter.MyVi
                         //已经有权限，可以直接显示悬浮窗
                         //判断是否有无障碍权限
                         if (AccessibilityUtil.checkPermission(context)) {
+                            if (musicBean.noteList == null || musicBean.noteList.isEmpty()) {
+                                Toast.makeText(context, R.string.empty_note_list, Toast.LENGTH_LONG).show();
+                                dialog_start.dismiss();
+                                return;
+                            }
                             Intent intent = new Intent(context, FloatingButtonService.class);
                             intent.putExtra("name", musicBean.name);
-                            intent.putExtra("noteListKey", NoteListStorage.putNoteList(floatListManager.getFloatMusicBean(musicBean.name).noteList));
+                            intent.putExtra("noteListKey", NoteListStorage.putNoteList(musicBean.noteList));
+                            intent.putExtra("instrumentType", musicBean.type);
                             activity.startService(intent);
                             dialog_start.dismiss();
                         }
@@ -95,9 +107,12 @@ public class MusicListAdapter extends RecyclerView.Adapter<MusicListAdapter.MyVi
             }).setPositiveButton(R.string.ok, new DialogInterface.OnClickListener() {
                 public void onClick(DialogInterface dialogInterface, int i) {
                     //删除文件并清除音乐相关速度信息
+                    int position = holder.getAdapterPosition();
                     floatListManager.deleteMusic(musicBean.name);
-                    musicNames.remove(holder.getAdapterPosition());
-                    notifyItemRemoved(holder.getAdapterPosition());
+                    if (position >= 0) {
+                        musicNames.remove(position);
+                        notifyItemRemoved(position);
+                    }
                 }
             }).show();
         });

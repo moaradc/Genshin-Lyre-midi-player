@@ -125,6 +125,80 @@ public class MidiProcessor {
         return lyreNotes;
     }
 
+    public static ArrayList<Note> toFluteNoteList(ArrayList<Note> noteList, int transposition, InvalidKeySetting invalidKeySetting) {
+        ArrayList<Note> fluteNotes = new ArrayList<>();
+        for (Note note : noteList) {
+            if (note.isNoteOn()) {
+                //笛子只有一排7个键（do~ti），所有八度按音级折叠到同一排。
+                //黑键（半音）按照“无效按键处理方法”映射到相邻的白键或跳过。
+                int[] fluteKeys = toFluteKey(note.getValue() + (11 - transposition), invalidKeySetting);
+                if (fluteKeys != null) {
+                    for (int fluteKey : fluteKeys) {
+                        fluteNotes.add(new Note(note.getTick(), (byte) fluteKey, note.isNoteOn()));
+                    }
+                }
+            }
+        }
+        return fluteNotes;
+    }
+
+    /**
+     * 将移调后的MIDI音符映射到笛子的7个键。
+     * 以C为do：0=C(do) 1=C# 2=D(re) 3=D# 4=E(mi) 5=F(fa)
+     * 6=F# 7=G(so) 8=G# 9=A(la) 10=A# 11=B(ti)。
+     * 黑键沿用琴的“取左/取右/相邻两键/不弹”规则。
+     */
+    private static int[] toFluteKey(int noteValue, InvalidKeySetting setting) {
+        int pitch = noteValue % 12;
+        if (pitch < 0) {
+            pitch += 12;
+        }
+        switch (pitch) {
+            case 0:
+                return new int[]{1};
+            case 1:
+                return invalidKey(1, 0, setting);
+            case 2:
+                return new int[]{2};
+            case 3:
+                return invalidKey(2, 0, setting);
+            case 4:
+                return new int[]{3};
+            case 5:
+                return new int[]{4};
+            case 6:
+                return invalidKey(4, 0, setting);
+            case 7:
+                return new int[]{5};
+            case 8:
+                return invalidKey(5, 0, setting);
+            case 9:
+                return new int[]{6};
+            case 10:
+                return invalidKey(6, 0, setting);
+            case 11:
+                return new int[]{7};
+            default:
+                return null;
+        }
+    }
+
+    public static int analyzeInvalidKeyQuantityForFlute(ArrayList<Note> notes, int offset) {
+        int quantity = 0;
+        for (Note note : notes) {
+            if (note.isNoteOn()) {
+                int pitch = (note.getValue() + offset) % 12;
+                if (pitch < 0) {
+                    pitch += 12;
+                }
+                if (pitch == 1 || pitch == 3 || pitch == 6 || pitch == 8 || pitch == 10) {
+                    quantity++;
+                }
+            }
+        }
+        return quantity;
+    }
+
     public static int analyzeBlackKeyQuantity(ArrayList<Note> notes, int transposition) {
         int[] blackKey = {22, 25, 27, 30, 32, 34, 37, 39, 42, 44, 46, 49, 51, 54, 56, 58, 58, 61, 63, 66, 68, 70, 73, 75, 78, 80, 82, 85, 87, 90, 92, 94, 97, 99, 102, 104, 106};
         int blackKeyQuantity = 0;

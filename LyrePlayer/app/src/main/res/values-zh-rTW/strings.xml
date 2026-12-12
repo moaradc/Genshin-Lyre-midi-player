@@ -28,6 +28,13 @@
 
 
     <string name="screen_coordinates">請輸入按鈕對應的屏幕座標</string>
+    <string name="select_instrument">選擇樂器種類</string>
+    <string name="flute_instrument">笛子（7鍵）</string>
+    <string name="flute_coordinate_hint">笛子為單排 7 鍵，只需填寫一行 y 座標（x1~x7 與 y1）；do、re、mi、fa、so、la、ti 分別對應 7 個鍵。</string>
+    <string name="flute_preview">試聽笛子音色</string>
+    <string name="flute_preview_toast">正在試聽笛子音色：do re mi fa so la ti</string>
+    <string name="empty_note_list">沒有可演奏的音符，請檢查 MIDI 文件或移調設定。</string>
+    <string name="flute_coordinate_empty">請先填寫並保存笛子座標（x1~x7 與 y1）。</string>
     <string name="accessibility_service_description">免root點擊屏幕的依賴，開啟即可實現自動點擊屏幕</string>
     <string name="saved_successfully">保存成功！</string>
 
